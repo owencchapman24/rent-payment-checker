@@ -34,3 +34,12 @@ Next action is Dot's independent Step 6 review. The implementation writer is hol
 The reviewer returned five confirmed defects against 95ec72dd0b14028628bb64c99547a3a0ec5442b2. The builder reproduced all five on the frozen build and repeated the seven owner attempts in headless Edge after correction. The malformed month array now fails before replacement, preserving the $4,000/$1,000 split. Restored filters, current-tab exports, competing saves, source references, out-of-term CAM and spreadsheet-sensitive CSV labels passed the browser checks. All 24 unit and benchmark tests passed, including disposable sample 30. Both HUD fixture files are unchanged. See [Step 6 review](docs/STEP6-REVIEW.md).
 
 Next action is the committed clean-checkout verification, including the lockfile install, production server and fresh Edge allocation, trace and download.
+
+
+## Step 7 · Clean checkout passed
+
+Verified the repaired implementation at `0d393dd077d2cab32d4556af75ae9834fe9bbcd4` from a new local Windows clone on main with no remote, installed dependencies or prior build. Removed its clone-only origin before testing. Ran the README's `npm.cmd ci`, `npm.cmd test`, `npm.cmd run build` and `npm.cmd start -- --dist`. Headless Edge 158.0.4370.33 drove that running production server at its documented loopback address using fresh storage. All 24 tests, all eight browser check groups and the separate benchmark command passed. The downloaded all-month CSV matched all 19 visible rows, including the month-13 signing trace.
+
+Inspected all 29 tracked paths, source and fixtures, public PDF identity, and fictional screenshot content. A tracked-text scan found no user-directory paths or credential patterns. The lockfile references the public npm registry. Input and expected CSV blob IDs match the independent review candidate. No private review files, browser state, dependencies, build output or machine-specific evidence paths are tracked.
+
+The final documentation commit records this passing run. The final handoff includes an out-of-tree verification receipt with the exact delivery HEAD, fresh clone path, launch and test logs, CSV and SHA-256 hashes for the three screenshots. The receipt is generated after all checks pass on that exact commit.
