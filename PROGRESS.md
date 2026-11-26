@@ -8,3 +8,6 @@ Extracted the two layout-preserving Appendix C pages using pypdf. Asserted seque
 
 ## Step 3 · Commercial engine passed
 Ran node --test tests/commercial.test.mjs. All 12 tests passed, including the six commercial cases and the specified edge cases. The first run exposed a shared mutable test fixture. Isolated each test lease and reran the complete suite. Next action is the independent 59-row audit reproduction and sensitivity check.
+
+## Step 4 · Public benchmark passed
+node --test tests/benchmark.test.mjs and node benchmark.mjs reproduced 59 payments, 57 overpayments, $99,284.00 paid, $48,048.70 prorated and $51,235.30 overpaid (published $51,235). All 118 independently rounded row figures agreed. In a disposable copy, changing sample 2 from six days to seven increased rent due and reduced overpayment by the predicted $30. Next action is the local browser workflow, including duplicate import, correction, backup, restore and export.
