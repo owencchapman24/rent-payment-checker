@@ -22,6 +22,10 @@ export function excerptFor(lease) {
   const identity = ['id','name','title','start','end']
   return original && identity.every(key => lease[key] === original[key]) ? excerpts[original.id] : []
 }
+export function signingMonth(lease,month){
+  return month==='2026-09' && lease.sourceRef==='sample-annex-v1' && excerptFor(lease).length>0
+}
+
 export function sample(){
   const leases=structuredClone(sampleLeases)
   const payments=[], allocations=[]

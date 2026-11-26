@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { csvRows } from '../app/io.js'
 
-import { reviewChecks } from './review-browser.mjs'
+import { reviewChecks, signingDemoChecks } from './review-browser.mjs'
 
 const liveURL=process.env.RENT_LEDGER_URL
 const server=liveURL?null:spawn(process.execPath,['server.mjs','--dist'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']})
@@ -135,6 +135,7 @@ try{
   assert.deepEqual(errors,[])
   console.log('PASS split-clause July and February each show $3,000, uncovered August stays unresolved')
   await reviewChecks(browser,url)
+  await signingDemoChecks(browser,url)
   console.log('Edge '+browser.version()+' · screenshots: '+shotDir)
 }finally{
   try{if(browser)await browser.close()}finally{server?.kill()}

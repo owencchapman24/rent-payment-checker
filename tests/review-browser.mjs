@@ -188,3 +188,106 @@ export async function reviewChecks(browser,url){
     console.log('PASS unrelated MARKET has no sample evidence; spreadsheet-sensitive labels export as text')
   }finally{await context.close()}
 }
+
+export async function signingDemoChecks(browser,url){
+  const context=await browser.newContext({acceptDownloads:true})
+  try{
+    const page=await context.newPage(),other=await context.newPage()
+    const a=controls(page),b=controls(other)
+    context.setDefaultTimeout(6500)
+    await Promise.all([page.goto(url),other.goto(url)])
+    const original=await a.backup()
+    assert.equal(JSON.parse(original).payments.length,19)
+    assert.ok(!JSON.parse(original).payments.some(p=>p.id==='SIGN-5000'))
+
+    await a.select('2026-07')
+    const july=await a.exportRows()
+    assert.equal(july.length,3)
+    for(const [id,due,paid,variance,clause,row] of [
+      ['MARKET','9500.00','10000.00','500.00','Amendment 1 §2',3],
+      ['MILL','5000.00','4500.00','-500.00','§5',7],
+      ['ANNEX','5000.00','5000.00','0.00','§3; advance in §3.2',19]
+    ]){
+      const r=july.find(r=>r.location_id===id)
+      assert.deepEqual([r.expected_base,r.allocated_base,r.variance],[due,paid,variance])
+      assert.deepEqual(JSON.parse(r.confirmed_terms).map(t=>t.clause),[clause])
+      assert.deepEqual(JSON.parse(r.payment_allocations).map(p=>[p.transaction_id,p.payment_date,p.source_file,p.source_row,p.allocated]),
+        [[id+'-2026-07','2026-07-01','sample-journal.csv',row,paid]])
+    }
+    const importAction='Import sample signing payment'
+    const openSeptember=async ui=>{
+      await ui.select('2026-09','ANNEX');await ui.click('Harbor Annex')
+    }
+    const openPreview=async ui=>{
+      await ui.click(importAction);await ui.has(ui.page.locator('#preview'),'1 new')
+      assert.equal(await ui.page.locator('#preview .entry').count(),1)
+      await ui.has(ui.page.locator('#preview'),'Paid 2025-08-22')
+      await ui.has(ui.page.locator('#preview'),'sample-payments.csv · row 2')
+      await ui.has(ui.page.locator('#preview'),'Unallocated')
+    }
+    await openSeptember(a)
+    await a.has(a.dialog,'has not been imported')
+    assert.deepEqual(await a.dialog.locator('.metricline strong').allTextContents(),['$5,000.00','$0.00','−$5,000.00'])
+    await openPreview(a);assert.equal(await b.backup(),original)
+    await a.close();assert.equal(await a.backup(),original)
+    await openSeptember(a);await openPreview(a)
+    await openSeptember(b);await openPreview(b)
+    const buttons=await Promise.all([page,other].map(p=>p.getByRole('button',{name:'Apply import'}).elementHandle()))
+    const clicks=await Promise.allSettled(buttons.map(button=>button.click()))
+    assert.ok(clicks.some(click=>click.status==='fulfilled'))
+    // If the winning save already refreshed the other tab, its preview button is gone.
+    for(const click of clicks)if(click.status==='rejected')assert.match(click.reason.message,/not attached|detached/i)
+    for(const ui of [a,b]){
+      await ui.has(ui.dialog,'$5,000.00 of the signing payment is unallocated')
+      await ui.has(ui.dialog,'Paid 2025-08-22')
+      assert.equal(await ui.page.locator('#dialog-error').innerText(),'')
+      assert.equal(await ui.dialog.getByRole('button',{name:importAction}).count(),0)
+      assert.deepEqual(await ui.dialog.locator('.metricline strong').allTextContents(),['$5,000.00','$0.00','−$5,000.00'])
+    }
+    await a.click('Allocate payment')
+    assert.equal(await page.locator('.allocation select').inputValue(),'')
+    await a.close()
+    const imported=JSON.parse(await a.backup())
+    assert.deepEqual(imported.payments.slice(0,19),JSON.parse(original).payments)
+    assert.deepEqual(imported.payments.slice(19),[{id:'SIGN-5000',location:'ANNEX',date:'2025-08-22',amount:500000,
+      kind:'base',month:'',source:'sample-payments.csv',row:2}])
+    assert.deepEqual(imported.allocations,JSON.parse(original).allocations)
+    await page.reload();await openSeptember(a);await a.click('Allocate payment')
+    await a.line(0,'2026-08','1200');await a.saveAlloc();await a.click('Harbor Annex')
+    for(const ui of [a,b]){
+      await ui.has(ui.dialog,'$1,200.00 allocated to August 2026')
+      await ui.has(ui.dialog,'$3,800.00 of the signing payment is unallocated')
+    }
+    await a.click('Allocate payment');await a.line(0,'2026-08','5000');await a.saveAlloc();await a.click('Harbor Annex')
+    await a.has(a.dialog,'$5,000.00 allocated to August 2026');await a.click('Inspect allocation')
+    await a.line(0,'2026-09','5000');await a.saveAlloc()
+    await page.reload();await openSeptember(a)
+    for(const ui of [a,b]){
+      await ui.has(ui.dialog,'$5,000.00 allocated to September 2026')
+      assert.equal(await ui.dialog.getByText('SIGN-5000',{exact:true}).count(),1)
+      assert.deepEqual(await ui.dialog.locator('.metricline strong').allTextContents(),['$5,000.00','$5,000.00','$0.00'])
+    }
+    await a.close();await a.select('','ANNEX')
+    const counted=(await a.exportRows()).flatMap(r=>JSON.parse(r.payment_allocations)).filter(p=>p.transaction_id==='SIGN-5000')
+    assert.deepEqual(counted.map(p=>[p.service_month,p.payment_date,p.allocated,p.source_row]),[['2026-09','2025-08-22','5000.00',2]])
+    const final=JSON.parse(await a.backup())
+    assert.deepEqual(final.payments,imported.payments)
+    assert.deepEqual(final.allocations.filter(v=>v.payment==='SIGN-5000'),[{payment:'SIGN-5000',month:'2026-09',amount:500000}])
+
+    // Replace the sample while a competing tab has its sample preview open.
+    await a.restore(original);await b.has(b.dialog,'has not been imported');await openPreview(b)
+    const real=JSON.parse(original)
+    const lease=real.leases.find(l=>l.id==='ANNEX')
+    delete lease.sourceRef
+    await a.restore(real)
+    await b.dialog.waitFor({state:'hidden'});await openSeptember(a)
+    assert.equal(await a.dialog.getByText('Sample signing payment',{exact:true}).count(),0)
+    assert.equal(await a.dialog.getByRole('button',{name:importAction}).count(),0)
+    await a.close();await a.restore(empty)
+    await a.create('ANNEX','Real Annex','Office lease','2025-09-01','2026-09-30');await a.close()
+    await a.select('2026-09','ANNEX');await a.click('Real Annex')
+    assert.equal(await a.dialog.getByRole('button',{name:importAction}).count(),0)
+    console.log('PASS month-13 demo: preview/cancel, competing previews, explicit import and month selection, partial and elsewhere assignments, one trace after reload, restored and reused IDs')
+    console.log('PASS July export: all three amounts, variances, clauses and original journal rows')
+  }finally{await context.close()}
+}

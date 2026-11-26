@@ -1,6 +1,6 @@
 import { validate, review, replaceAllocations, months, kinds, rules, decimal, toCents } from './engine.js'
 import { applyImport, previewImport, report, status } from './io.js'
-import { sample, template, excerptFor } from './sample.js'
+import { sample, template, excerptFor, signingMonth } from './sample.js'
 
 const $=s=>document.querySelector(s)
 const KEY='rent-ledger.workspace.v1'
@@ -13,9 +13,12 @@ const action=(act,label,id='',cls='')=>`<button type="button" class="${cls}" dat
 const primary=(label)=>`<button type="submit" class="primary">${esc(label)}</button>`
 const tab=()=>['leases','payments','backup'].includes(location.hash.slice(1))?location.hash.slice(1):'review'
 let state,stored,result,visible=[],periodFilter='2026-07',locationFilter='',mode='all',draftFile,restoreCandidate
+const signingFile={name:'sample-payments.csv',text:template}
+let signingView=''
 let noticeTimer
 function notice(msg){$('#notice').textContent=msg;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').textContent='',5500)}
 function showDialog(title,html){
+  signingView=''
   $('#dialog-title').textContent=title;$('#dialog-body').innerHTML=html;$('#dialog-error').textContent=''
   if(!$('#dialog').open) $('#dialog').showModal()
 }
@@ -33,8 +36,13 @@ function refreshStored(){
   state=next;stored=current;render()
 }
 function syncIdle(){
-  if(!state || $('#dialog').open) return
-  try { refreshStored() } catch(error) { handleError(error) }
+  const open=$('#dialog').open
+  if(!state || (open && !signingView)) return
+  try {
+    if(localStorage.getItem(KEY)===stored)return
+    refreshStored()
+    if(open) refreshSigningView()
+  } catch(error) { handleError(error) }
 }
 window.addEventListener('storage',e=>{if(e.key===KEY || e.key===null)syncIdle()})
 $('#dialog').addEventListener('close',syncIdle)
@@ -90,15 +98,46 @@ function termText(t){
 function paymentText(p){
   return `<b>${esc(p.id)}</b> · ${money(p.amount)} original payment<small class="stack">Paid ${p.date} · ${esc(p.source)} · row ${p.row} · ${kinds[p.kind]}</small>`
 }
+function signingHelp(r){
+  if(!signingMonth(r.lease,r.month))return ''
+  const {items,errors}=previewImport(state,signingFile.text,signingFile.name)
+  let body
+  if(errors.length){
+    body='<p>The journal already uses SIGN-5000 for a different transaction. Review the original row in Payments.</p>'
+  }else if(!items[0].skip){
+    body='<p>Clause §3.2 assigns the $5,000 signing payment dated August 22, 2025 to this month. Its sample journal row, SIGN-5000, has not been imported.</p>'+
+      action('signing-import','Import sample signing payment')
+  }else{
+    const payment=payBy(items[0].p.id)
+    const remaining=result.remaining.get(payment.id)
+    const elsewhere=state.allocations.filter(a=>a.payment===payment.id && a.month!==r.month)
+    if(!remaining && !elsewhere.length)return ''
+    const assignments=elsewhere.map(a=>money(a.amount)+' allocated to '+period(a.month)).join(', ')
+    body=assignments?'<p>'+assignments+'.</p>':''
+    if(remaining){
+      body+='<p>'+money(remaining)+' of the signing payment is unallocated. Open the payment below to choose a service month.</p>'
+    }else if(!r.evidence.some(a=>a.p.id===payment.id)){
+      body+='<div class="entry">'+paymentText(payment)+'</div>'+action('allocate','Inspect allocation',payment.id,'textbtn')
+    }
+  }
+  return '<section class="detail-section"><h3>Sample signing payment</h3>'+body+'</section>'
+}
+function refreshSigningView(){
+  const row=result.rows.find(r=>signingMonth(r.lease,r.month))
+  if(!row){close();return}
+  if(signingView==='preview' && !payBy('SIGN-5000'))showPreview()
+  else trace(row)
+}
 function trace(r){
   const tile=(name,val)=>`<div><small>${name}</small><strong>${val}</strong></div>`
   showDialog(r.lease.name+' · '+period(r.month),`<div class="splitline"><p class="muted">${esc(r.lease.title)} · Service month ${r.month}</p>${badge(r)}</div>
   <div class="metricline foot">${tile('Expected rent',money(r.expected))+tile('Allocated',money(r.allocated))+tile('Variance',signed(r.variance))}</div>
   <section class="detail-section"><h3>Applicable lease terms</h3>${r.terms.map(termText).join('')}${r.outsideLease?'<p>This charge falls outside the lease dates. It is shown in its payment month and excluded from base rent.</p>':r.expected===null?'<p>Missing terms for lease dates in this month. Expected rent and variance are unresolved.</p>':''}
   ${action('lease','Open lease',r.lease.id,'textbtn')}</section>
-  <section class="detail-section"><h3>Payment rows and allocations</h3>${r.evidence.map(({p,amount})=>`<div class="entry">${paymentText(p)}<p>${money(amount)} allocated to <strong>${period(r.month)}</strong></p>${action('allocate','Correct allocation',p.id,'textbtn')}</div>`).join('')||'<p class="muted">No base payments allocated to this service month.</p>'}</section>
+  ${signingHelp(r)}<section class="detail-section"><h3>Payment rows and allocations</h3>${r.evidence.map(({p,amount})=>`<div class="entry">${paymentText(p)}<p>${money(amount)} allocated to <strong>${period(r.month)}</strong></p>${action('allocate','Correct allocation',p.id,'textbtn')}</div>`).join('')||'<p class="muted">No base payments allocated to this service month.</p>'}</section>
   ${r.excluded.length?`<section class="detail-section"><h3>Excluded charges · ${money(r.charges)}</h3>${r.excluded.map(p=>`<div class="entry">${paymentText(p)}</div>`).join('')}</section>`:''}
   ${r.pending.length?`<section class="detail-section"><h3>Provisional · unallocated location payments</h3>${r.pending.map(p=>`<div class="entry">${paymentText(p)}<p>${money(result.remaining.get(p.id))} awaiting a service month.</p>${action('allocate','Allocate payment',p.id,'textbtn')}</div>`).join('')}</section>`:''}`)
+  if(signingMonth(r.lease,r.month))signingView='detail'
 }
 function leasesPage(){
   return hero('Lease schedules',action('new-lease','Add location and lease','','primary'))+`<div class="lease-grid">${state.leases.map(l=>`<article class="lease-card"><span class="eyebrow">${esc(l.id)}</span><h2>${esc(l.name)}</h2><p>${esc(l.title)}</p><small>${l.start} to ${l.end}</small><p>${l.terms.length} confirmed rent terms</p>${action('lease','Open lease',l.id)}</article>`).join('')}</div>`
@@ -143,16 +182,20 @@ function allocationForm(p){
   <form id="alloc-form" data-id="${esc(p.id)}"><div id="alloc-lines">${arr.length?arr.map(a=>allocationLine(l,a.month,decimal(a.amount))).join(''):allocationLine(l,'',decimal(p.amount))}</div>
   <div class="actions foot">${action('add-line','Add service month')+primary('Save allocations')}</div><p class="small-info foot">Any remainder stays unallocated. Saving replaces the assignment for this payment.</p></form>`)
 }
-function importDialog(){
-  draftFile=null
+function importDialog(file=null){
+  draftFile=file
   showDialog('Import payments',`<p>Upload a journal CSV to preview its rows. A blank base-rent service month leaves the payment unallocated.</p>
   <p class="foot">${action('template','Download sample CSV template','','textbtn')}</p><label class="field foot">Payments CSV<input type="file" accept=".csv,text/csv" id="csv-file"></label><div id="preview"></div>`)
+  if(file){
+    signingView='preview'
+    showPreview()
+  }
 }
 function showPreview(){
   const {items,errors}=previewImport(state,draftFile.text,draftFile.name)
   $('#preview').innerHTML=`<section class="detail-section"><h3>Import preview</h3><p>${items.filter(i=>!i.skip).length} new · ${items.filter(i=>i.skip).length} already imported · ${errors.length} errors</p>
   <div class="error">${errors.map(esc).join('\n')}</div>${items.map(({p,skip})=>`<div class="entry">${paymentText(p)}<p>${esc(p.location)} · ${esc(p.month||'Unallocated')} · ${skip?'Already imported':'New'}</p></div>`).join('')}
-  <button class="primary" data-act="apply" ${errors.length?'disabled':''}>Apply import</button></section>`
+  <button class="primary" data-act="apply" ${errors.length || (signingView==='preview' && items.every(item=>item.skip))?'disabled':''}>Apply import</button></section>`
 }
 function backupPage(){
   return hero('Workspace backup')+`<div class="backupcards"><section class="lease-card"><h2>Save a backup</h2><p>Download all leases, original payments and current allocations as one JSON file.</p>${action('backup-download','Download backup')}</section>
@@ -174,11 +217,30 @@ async function act(b){
     case 'allocate':return allocationForm(payBy(id))
     case 'remove-line':return b.closest('.allocation').remove()
     case 'add-line':return $('#alloc-lines').insertAdjacentHTML('beforeend',allocationLine(leaseBy(payBy($('#alloc-form').dataset.id).location)))
+    case 'signing-import':{
+      syncIdle()
+      if(b.isConnected && $('#dialog').open)importDialog(signingFile)
+      return
+    }
     case 'import':return importDialog()
     case 'template':return download('sample-payments.csv',template,'text/csv;charset=utf-8')
     case 'apply':{
       const count=state.payments.length
-      await save(applyImport(state,draftFile.text,draftFile.name))
+      const fromSigning=signingView==='preview'
+      const base=stored
+      try { await save(applyImport(state,draftFile.text,draftFile.name),base) }
+      catch(error){
+        if(fromSigning){
+          syncIdle()
+          // A competing Apply can finish while this tab waits for the write lock.
+          if(base!==stored && signingView==='detail' && payBy('SIGN-5000'))return
+        }
+        throw error
+      }
+      if(fromSigning){
+        const row=result.rows.find(r=>signingMonth(r.lease,r.month))
+        if(row){trace(row);return}
+      }
       close();return notice((state.payments.length-count)+' new payments applied')
     }
     case 'export':return exportCurrent(false)
@@ -195,7 +257,7 @@ document.addEventListener('change',async e=>{
     if(e.target.id==='mode-filter'){mode=e.target.value;render()}
     if(e.target.name==='type')syncRate()
     if(e.target.id==='csv-file'){
-      const file=e.target.files[0];draftFile=null;$('#preview').replaceChildren()
+      const file=e.target.files[0];signingView='';draftFile=null;$('#preview').replaceChildren()
       if(file){const text=await file.text();if(e.target.files[0]===file && e.target.isConnected){draftFile={name:file.name,text};showPreview()}}
     }
     if(e.target.id==='backup-file'){
