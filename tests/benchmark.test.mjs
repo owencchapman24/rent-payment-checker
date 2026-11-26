@@ -30,3 +30,14 @@ test('disposable change to sample 2 adds $30 due and removes $30 overpayment',()
   assert.deepEqual([rounded(b.due)-rounded(a.due),rounded(b.over)-rounded(a.over)],[3000,-3000])
 })
 
+
+test('disposable sample 30, one extra occupied day at $1,515 / 30',()=>{
+  const original=readInputs(), copy=structuredClone(original)
+  const row=copy.find(r=>r.id===30)
+  assert.deepEqual([row.days,row.paid],[16,151500])
+  row.days=17
+  const before=audit(original), after=audit(copy)
+  assert.deepEqual([rounded(after.due)-rounded(before.due),rounded(after.over)-rounded(before.over)],[5050,-5050])
+  assert.deepEqual([rounded(after.due),rounded(after.over)],[4809920,5118480])
+  assert.deepEqual(readInputs(),original)
+})

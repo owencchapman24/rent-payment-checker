@@ -3,7 +3,13 @@ export const rules = { actual: 'Actual calendar days', fixed30: '30-day month, c
 export const kinds = { base: 'Base rent', cam: 'Maintenance / CAM', tax: 'Tax', percentage: 'Percentage rent', other: 'Other' }
 
 function need(ok, message) { if (!ok) throw new Error(message) }
-function owns(object, key) { return Object.hasOwn(object, key) }
+function owns(object, key) { return typeof key === 'string' && Object.hasOwn(object, key) }
+function fields(record, required, optional = []) {
+  need(record && typeof record === 'object' && !Array.isArray(record), 'Expected a workspace record')
+  const keys = Object.keys(record)
+  need(required.every(k => keys.includes(k)) && keys.every(k => required.includes(k) || optional.includes(k)),
+    'Unexpected or missing fields in workspace record (' + required.join(', ') + ')')
+}
 function label(value, field) {
   need(typeof value === 'string' && value.trim() && value.length <= 300, 'Enter a valid ' + field)
 }
@@ -43,7 +49,7 @@ export function months(lease) {
   return list
 }
 function inside(lease, month) {
-  return dateOK(month + '-01') && first(lease.start) <= month && month <= first(lease.end)
+  return typeof month === 'string' && dateOK(month + '-01') && first(lease.start) <= month && month <= first(lease.end)
 }
 export function fraction(n, d = 1n) { return { n: BigInt(n), d: BigInt(d) } }
 export function plus(a, b) {
@@ -64,24 +70,30 @@ export function prorate(rate, occupied, calendarDays, rule) {
   return fraction(BigInt(rate) * BigInt(days), divisor)
 }
 function validateLease(lease) {
+  fields(lease, ['id','name','title','start','end','terms'], ['sourceRef'])
+  if (Object.hasOwn(lease, 'sourceRef')) label(lease.sourceRef, 'source reference')
   label(lease.id, 'location ID'); label(lease.name, 'location name'); label(lease.title, 'lease title')
   need(dateOK(lease.start) && dateOK(lease.end) && lease.start <= lease.end, 'Invalid lease dates')
   need(Array.isArray(lease.terms), 'Missing lease terms list')
-  let previous = ''
-  for (const term of [...lease.terms].sort((a,b) => a.start.localeCompare(b.start))) {
+  for (const term of lease.terms) {
+    fields(term, ['start','end','rate','rule','type','clause'])
     need(dateOK(term.start) && dateOK(term.end) && lease.start <= term.start &&
       term.start <= term.end && term.end <= lease.end, 'Term dates must fall inside the lease')
-    need(term.start > previous, 'Overlapping lease terms')
-    previous = term.end
     need(owns(rules, term.rule), 'Select a proration rule')
     label(term.clause, 'clause reference')
     cents(term.rate)
     need(['fixed','free'].includes(term.type) && (term.type === 'free' ? term.rate === 0 : term.rate > 0),
       'Use an explicit free-rent term for zero rent')
   }
+  let previous = ''
+  for (const term of [...lease.terms].sort((a,b) => a.start.localeCompare(b.start))) {
+    need(term.start > previous, 'Overlapping lease terms')
+    previous = term.end
+  }
 }
 export function validate(state) {
-  need(state?.version === 1 && Array.isArray(state.leases) && Array.isArray(state.payments) &&
+  fields(state, ['version','leases','payments','allocations'])
+  need(state.version === 1 && Array.isArray(state.leases) && Array.isArray(state.payments) &&
     Array.isArray(state.allocations), 'Unsupported workspace format')
   const locations = new Map(), payments = new Map(), assigned = new Map()
   for (const lease of state.leases) {
@@ -91,6 +103,7 @@ export function validate(state) {
   }
   let cash = 0
   for (const p of state.payments) {
+    fields(p, ['id','location','date','source','row','amount','kind','month'])
     label(p.id, 'transaction ID'); label(p.source, 'source filename')
     need(Number.isSafeInteger(p.row) && p.row >= 2, 'Invalid source row')
     need(!payments.has(p.id), 'Duplicate transaction ID ' + p.id)
@@ -104,6 +117,7 @@ export function validate(state) {
   }
   const pairs = new Set()
   for (const a of state.allocations) {
+    fields(a, ['payment','month','amount'])
     const p = payments.get(a.payment)
     need(p?.kind === 'base', 'Allocate a base-rent payment')
     need(inside(locations.get(p.location), a.month), 'Allocation month outside lease')
@@ -163,14 +177,14 @@ export function review(state) {
     const periodList = new Set(months(lease))
     for (const p of state.payments) if (p.location === lease.id && p.kind !== 'base') periodList.add(p.month || first(p.date))
     for (const month of [...periodList].sort()) {
-      const { terms, expected } = inside(lease,month) ? obligation(lease,month) : {terms:[], expected:null}
+      const outsideLease = !inside(lease,month)
+      const { terms, expected } = !outsideLease ? obligation(lease,month) : {terms:[], expected:null}
       const { evidence, excluded } = group(lease.id,month)
       evidence.sort((a,b) => sortId(a.p,b.p)); excluded.sort(sortId)
       const allocated = evidence.reduce((n,a) => n + a.amount,0)
-      rows.push({ lease, month, terms, expected, allocated, variance: expected === null ? null : allocated - expected,
+      rows.push({ lease, month, outsideLease, terms, expected, allocated, variance: expected === null ? null : allocated - expected,
         evidence, excluded, charges: excluded.reduce((n,p) => n + p.amount,0), pending, unresolved })
     }
   }
   return { rows, remaining }
 }
-

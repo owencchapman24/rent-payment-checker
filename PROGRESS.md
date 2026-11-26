@@ -27,3 +27,10 @@ Launch from the repository root in Windows PowerShell with Node 22+:
 Open http://127.0.0.1:4173. Screenshots are docs/screenshots/offsetting-exceptions.png and docs/screenshots/month-13-prepayment.png. The phone capture is docs/screenshots/phone-review.png.
 
 Next action is Dot's independent Step 6 review. The implementation writer is holding edits at this candidate. Once review results arrive, reproduce and fix confirmed defects, then verify from a separate clean local clone.
+
+
+## Step 6 · Independent review and repairs passed
+
+The reviewer returned five confirmed defects against 95ec72dd0b14028628bb64c99547a3a0ec5442b2. The builder reproduced all five on the frozen build and repeated the seven owner attempts in headless Edge after correction. The malformed month array now fails before replacement, preserving the $4,000/$1,000 split. Restored filters, current-tab exports, competing saves, source references, out-of-term CAM and spreadsheet-sensitive CSV labels passed the browser checks. All 24 unit and benchmark tests passed, including disposable sample 30. Both HUD fixture files are unchanged. See [Step 6 review](docs/STEP6-REVIEW.md).
+
+Next action is the committed clean-checkout verification, including the lockfile install, production server and fresh Edge allocation, trace and download.

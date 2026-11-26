@@ -63,6 +63,7 @@ export function applyImport(state,text,source){
     fresh.filter(p=>p.kind==='base' && p.month).map(p=>({payment:p.id,month:p.month,amount:p.amount})))})
 }
 export function status(r){
+  if(r.outsideLease) return 'Outside lease term'
   if(r.expected===null) return 'Missing terms'
   if(r.variance>0) return 'Overpaid'
   if(r.variance<0) return 'Underpaid'
@@ -72,13 +73,18 @@ function source(p) {
   return {transaction_id:p.id,payment_date:p.date,original_amount:decimal(p.amount),original_service_month:p.month,
     charge_type:p.kind,source_file:p.source,source_row:p.row}
 }
+// Spreadsheet applications may evaluate formula-prefixed text even inside a quoted CSV cell.
+function spreadsheetLabel(value) {
+  const text = value.normalize('NFKC')
+  return /^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/u.test(text) ? "'" + value : value
+}
 export function report(rows,remaining) {
   const header=['location_id','location','lease','service_month','status','expected_base','allocated_base','variance',
     'excluded_charges','location_unallocated','review_note','confirmed_terms','payment_allocations','excluded_rows','unallocated_rows']
   const csv=[header]
   for(const r of rows){
-    const note=[r.expected===null?'Uncovered lease dates':'',r.unresolved?'Provisional: location has unallocated cash':''].filter(Boolean).join('. ')
-    csv.push([r.lease.id,r.lease.name,r.lease.title,r.month,status(r),r.expected===null?'':decimal(r.expected),
+    const note=[r.outsideLease?'Excluded charge in payment month outside lease dates':r.expected===null?'Uncovered lease dates':'',r.unresolved?'Provisional: location has unallocated cash':''].filter(Boolean).join('. ')
+    csv.push([...[r.lease.id,r.lease.name,r.lease.title].map(spreadsheetLabel),r.month,status(r),r.expected===null?'':decimal(r.expected),
       decimal(r.allocated),r.variance===null?'':decimal(r.variance),decimal(r.charges),decimal(r.unresolved),note,
       JSON.stringify(r.terms.map(t=>({clause:t.clause,start:t.start,end:t.end,monthly_rate:decimal(t.rate),type:t.type,rule:t.rule,lease_start:r.lease.start,lease_end:r.lease.end}))),
       JSON.stringify(r.evidence.map(a=>({...source(a.p),service_month:r.month,allocated:decimal(a.amount)}))),

@@ -2,16 +2,18 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { readFile, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { csvRows } from '../app/io.js'
 
-const server=spawn(process.execPath,['server.mjs','--dist'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']})
+import { reviewChecks } from './review-browser.mjs'
+
+const liveURL=process.env.RENT_LEDGER_URL
+const server=liveURL?null:spawn(process.execPath,['server.mjs','--dist'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']})
 let browser
 try{
-  const [out]=await once(server.stdout,'data')
-  const url=String(out).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
+  const url=liveURL || String((await once(server.stdout,'data'))[0]).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
   const edge=[process.env.EDGE_PATH,join(process.env['ProgramFiles(x86)']||'','Microsoft/Edge/Application/msedge.exe'),
     join(process.env.ProgramFiles||'','Microsoft/Edge/Application/msedge.exe')].find(p=>p && existsSync(p))
   browser=await chromium.launch({executablePath:edge,headless:true})
@@ -91,7 +93,9 @@ try{
   await click('Restore backup');await dialog.waitFor({state:'hidden'})
   assert.deepEqual(JSON.parse(await downloaded('Download backup')),parsed)
   await nav('Review');await page.locator('#month-filter').selectOption('')
-  const exported=csvRows(await downloaded('Export report')).map(r=>r.fields)
+  const downloadedReport=await downloaded('Export report')
+  await writeFile(join(shotDir,'rent-review.csv'),downloadedReport)
+  const exported=csvRows(downloadedReport).map(r=>r.fields)
   const header=exported.shift()
   const onscreen=await page.locator('tbody tr').allTextContents()
   assert.equal(exported.length,onscreen.length)
@@ -130,7 +134,8 @@ try{
   await check(page.locator('tbody'),'Missing terms')
   assert.deepEqual(errors,[])
   console.log('PASS split-clause July and February each show $3,000, uncovered August stays unresolved')
-  console.log('Screenshots: '+shotDir)
+  await reviewChecks(browser,url)
+  console.log('Edge '+browser.version()+' · screenshots: '+shotDir)
 }finally{
-  try{if(browser)await browser.close()}finally{server.kill()}
+  try{if(browser)await browser.close()}finally{server?.kill()}
 }

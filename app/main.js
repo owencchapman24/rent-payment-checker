@@ -1,6 +1,6 @@
 import { validate, review, replaceAllocations, months, kinds, rules, decimal, toCents } from './engine.js'
 import { applyImport, previewImport, report, status } from './io.js'
-import { sample, template, excerpts } from './sample.js'
+import { sample, template, excerptFor } from './sample.js'
 
 const $=s=>document.querySelector(s)
 const KEY='rent-ledger.workspace.v1'
@@ -25,22 +25,44 @@ function download(filename,data,type){
   const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a')
   a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
-async function save(next){
-  validate(next)
+// Open forms retain the snapshot they were reviewed against.
+function refreshStored(){
+  const current=localStorage.getItem(KEY)
+  if(current===stored) return
+  const next=validate(current===null?sample():JSON.parse(current))
+  state=next;stored=current;render()
+}
+function syncIdle(){
+  if(!state || $('#dialog').open) return
+  try { refreshStored() } catch(error) { handleError(error) }
+}
+window.addEventListener('storage',e=>{if(e.key===KEY || e.key===null)syncIdle()})
+$('#dialog').addEventListener('close',syncIdle)
+async function save(next,base=stored){
+  const calculated=review(next)
   const write=()=>{
-    if(localStorage.getItem(KEY)!==stored)throw Error('The workspace changed in another tab. Reload before saving.')
+    if(localStorage.getItem(KEY)!==base)throw Error('The workspace changed in another tab. Reload before saving.')
     const json=JSON.stringify(next)
-    localStorage.setItem(KEY,json);stored=json;state=next;render()
+    localStorage.setItem(KEY,json);stored=json;state=next;render(calculated)
   }
-  if(navigator.locks) await navigator.locks.request(KEY,write);else write()
+  return navigator.locks.request(KEY,write)
+}
+// Reconcile the screen and download under the same lock as writes.
+function exportCurrent(backup){
+  return navigator.locks.request(KEY,{mode:'shared'},()=>{
+    refreshStored()
+    if(backup) download('rent-ledger-backup.json',JSON.stringify(state,null,2),'application/json')
+    else download('rent-review.csv',report(visible,result.remaining),'text/csv;charset=utf-8')
+  })
 }
 const leaseBy=id=>state.leases.find(l=>l.id===id)
 const payBy=id=>state.payments.find(p=>p.id===id)
 const badge=r=>`<span class="pill ${r.variance>0?'over':r.variance<0?'under':r.expected===null?'missing':''}">${status(r)}</span>`
-const hero=(title,buttons='')=>`<div class="hero"><div><p class="eyebrow">Fictional commercial example</p><h1>${title}</h1></div><div class="actions">${buttons}</div></div>`
+const hero=(title,buttons='')=>`<div class="hero"><div><p class="eyebrow">${state.leases.some(l=>excerptFor(l).length)?'Fictional commercial example':'Lease workspace'}</p><h1>${title}</h1></div><div class="actions">${buttons}</div></div>`
 const empty=msg=>`<p class="empty">${esc(msg)}</p>`
 const monthOptions=(lease,current)=>months(lease).map(m=>option(m,period(m),current)).join('')
 function reviewPage(){
+  if(locationFilter && !leaseBy(locationFilter)) locationFilter=''
   const periods=[...new Set(result.rows.map(r=>r.month))].sort()
   if(periodFilter && !periods.includes(periodFilter)) periodFilter=periods.at(-1)||''
   visible=result.rows.filter(r=>(!periodFilter||r.month===periodFilter)&&(!locationFilter||r.lease.id===locationFilter)&&
@@ -72,7 +94,7 @@ function trace(r){
   const tile=(name,val)=>`<div><small>${name}</small><strong>${val}</strong></div>`
   showDialog(r.lease.name+' · '+period(r.month),`<div class="splitline"><p class="muted">${esc(r.lease.title)} · Service month ${r.month}</p>${badge(r)}</div>
   <div class="metricline foot">${tile('Expected rent',money(r.expected))+tile('Allocated',money(r.allocated))+tile('Variance',signed(r.variance))}</div>
-  <section class="detail-section"><h3>Applicable lease terms</h3>${r.terms.map(termText).join('')}${r.expected===null?'<p>Missing terms for lease dates in this month. Expected rent and variance are unresolved.</p>':''}
+  <section class="detail-section"><h3>Applicable lease terms</h3>${r.terms.map(termText).join('')}${r.outsideLease?'<p>This charge falls outside the lease dates. It is shown in its payment month and excluded from base rent.</p>':r.expected===null?'<p>Missing terms for lease dates in this month. Expected rent and variance are unresolved.</p>':''}
   ${action('lease','Open lease',r.lease.id,'textbtn')}</section>
   <section class="detail-section"><h3>Payment rows and allocations</h3>${r.evidence.map(({p,amount})=>`<div class="entry">${paymentText(p)}<p>${money(amount)} allocated to <strong>${period(r.month)}</strong></p>${action('allocate','Correct allocation',p.id,'textbtn')}</div>`).join('')||'<p class="muted">No base payments allocated to this service month.</p>'}</section>
   ${r.excluded.length?`<section class="detail-section"><h3>Excluded charges · ${money(r.charges)}</h3>${r.excluded.map(p=>`<div class="entry">${paymentText(p)}</div>`).join('')}</section>`:''}
@@ -82,7 +104,7 @@ function leasesPage(){
   return hero('Lease schedules',action('new-lease','Add location and lease','','primary'))+`<div class="lease-grid">${state.leases.map(l=>`<article class="lease-card"><span class="eyebrow">${esc(l.id)}</span><h2>${esc(l.name)}</h2><p>${esc(l.title)}</p><small>${l.start} to ${l.end}</small><p>${l.terms.length} confirmed rent terms</p>${action('lease','Open lease',l.id)}</article>`).join('')}</div>`
 }
 function leaseDetail(l){
-  const src=Object.hasOwn(excerpts,l.id)?excerpts[l.id]:[]
+  const src=excerptFor(l)
   showDialog(l.name+' · '+l.title,`<p class="muted">Location ID ${esc(l.id)} · ${l.start} to ${l.end}</p>
   ${src.length?`<section class="detail-section sample-source"><h3>Fictional lease excerpt</h3>${src.map(([clause,text])=>`<p><b>${esc(clause)}</b><br>${esc(text)}</p>`).join('')}<p>Partial first months use actual calendar days.</p></section>`:''}
   <div class="sectionhead"><h3>Confirmed rent terms</h3>${action('term','Add term',l.id)}</div>
@@ -136,8 +158,8 @@ function backupPage(){
   return hero('Workspace backup')+`<div class="backupcards"><section class="lease-card"><h2>Save a backup</h2><p>Download all leases, original payments and current allocations as one JSON file.</p>${action('backup-download','Download backup')}</section>
   <section class="lease-card"><h2>Restore a workspace</h2><p>Review a saved backup before replacing the workspace in this browser.</p><label class="field">Backup JSON<input type="file" accept=".json,application/json" id="backup-file"></label></section></div>`
 }
-function render(){
-  result=review(state)
+function render(calculated=review(state)){
+  result=calculated
   for(const a of document.querySelectorAll('nav a')){if(a.hash==='#'+tab())a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
   $('#main').innerHTML=({review:reviewPage,leases:leasesPage,payments:paymentsPage,backup:backupPage})[tab()]()
 }
@@ -159,9 +181,9 @@ async function act(b){
       await save(applyImport(state,draftFile.text,draftFile.name))
       close();return notice((state.payments.length-count)+' new payments applied')
     }
-    case 'export':return download('rent-review.csv',report(visible,result.remaining),'text/csv;charset=utf-8')
-    case 'backup-download':return download('rent-ledger-backup.json',JSON.stringify(state,null,2),'application/json')
-    case 'restore':await save(restoreCandidate);close();return notice('Workspace restored')
+    case 'export':return exportCurrent(false)
+    case 'backup-download':return exportCurrent(true)
+    case 'restore':await save(restoreCandidate.workspace,restoreCandidate.base);close();return notice('Workspace restored')
   }
 }
 function handleError(error){if($('#dialog').open)$('#dialog-error').textContent=error.message;else notice(error.message)}
@@ -178,8 +200,13 @@ document.addEventListener('change',async e=>{
     }
     if(e.target.id==='backup-file'){
       const file=e.target.files[0];if(!file)return
-      restoreCandidate=validate(JSON.parse(await file.text()));e.target.value=''
-      showDialog('Replace current workspace?',`<p>This backup contains ${restoreCandidate.leases.length} leases, ${restoreCandidate.payments.length} transactions and ${restoreCandidate.allocations.length} allocations.</p><div class="foot">${action('restore','Restore backup','','primary')}</div>`)
+      restoreCandidate=null
+      const base=stored
+      const workspace=validate(JSON.parse(await file.text()))
+      if(!e.target.isConnected || e.target.files[0]!==file)return
+      e.target.value=''
+      restoreCandidate={workspace,base}
+      showDialog('Replace current workspace?',`<p>This backup contains ${workspace.leases.length} leases, ${workspace.payments.length} transactions and ${workspace.allocations.length} allocations.</p><div class="foot">${action('restore','Restore backup','','primary')}</div>`)
     }
   }catch(err){handleError(err)}
 })
@@ -205,5 +232,6 @@ document.addEventListener('submit',async e=>{
 })
 window.addEventListener('hashchange',()=>{close();if(state)render()})
 try{
+  if(!navigator.locks)throw Error('Open the loopback address in a browser with Web Locks support, such as Edge.')
   stored=localStorage.getItem(KEY);state=validate(stored===null?sample():JSON.parse(stored));render()
 }catch(err){$('#main').innerHTML=`<h1>Workspace could not open</h1><p>${esc(err.message)}</p><p>Existing browser storage has been preserved.</p>`}

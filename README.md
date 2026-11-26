@@ -18,11 +18,12 @@ Open **http://127.0.0.1:4173** in Edge. Keep that terminal open. Press Ctrl+C to
 To run the repeatable demo in fresh browser storage, use a second terminal in the checkout:
 
 ```powershell
+$env:RENT_LEDGER_URL = 'http://127.0.0.1:4173'
 npm.cmd run test:browser
 node benchmark.mjs
 ```
 
-The browser check starts its own loopback server on an available port and uses installed Microsoft Edge. Set `EDGE_PATH` to a Chromium executable if Edge is installed elsewhere. It tests the built files and writes screenshots to `test-results/`. The application itself has no network or package dependencies at runtime.
+The browser check drives the running app in a fresh, headless Microsoft Edge profile. With RENT_LEDGER_URL unset, it starts its own loopback server on an available port. Set `EDGE_PATH` to a Chromium executable if Edge is installed elsewhere. It saves screenshots and the checked CSV to `test-results/`. Set `SCREENSHOT_DIR` to an outside folder to keep verification evidence separate from the checkout. The application itself has no network or package dependencies at runtime.
 
 ## Two-minute review
 
@@ -50,10 +51,13 @@ Variance is allocated base rent less expected base rent. Explicit free rent is a
 
 Monthly rates and allocations use integer cents. Proration keeps exact fractions until the monthly obligation is rounded half up to cents. Actual-days uses the calendar month length. For partial lease months fixed-30 uses occupied days divided by 30, capped at one. A lease covering a full month distributes that month's rate across dated terms in proportion to actual calendar days. The audit benchmark applies its separate historical convention.
 
-Changes save in the browser's local storage after validation. Backup JSON includes all original records and current assignments. Restore validates a backup and asks before replacing this browser's workspace. Clearing browser data removes locally saved changes. CSV export is a review report, while backup JSON supports reopening the complete workspace. This version supports manual fixed base-rent schedules in USD, explicit waivers and separately classified ancillary charges. It does not calculate variable charges, credits or refunds.
+Changes save in the browser's local storage after validation. Backup JSON includes all original records and current assignments. Restore checks the complete backup before replacement. An invalid file leaves the saved data intact. If a location disappears on restore, its filter returns to All locations. Idle tabs refresh when the workspace changes. An open form based on old data must be reopened or reloaded before saving. Clearing browser data removes locally saved changes. CSV export is a review report, while backup JSON supports reopening the complete workspace. This version supports manual fixed base-rent schedules in USD, explicit waivers and separately classified ancillary charges. It does not calculate variable charges, credits or refunds.
+
+A charge dated outside its lease with no specified service month stays visible as an excluded payment. Its base expectation and variance are blank. Reports prefix spreadsheet-sensitive user labels with an apostrophe. JSON backups preserve the original labels. Built-in excerpts require an identified sample source. Older backups without that reference retain their confirmed terms and clause references.
 
 ## Evidence
 
 - [Historical source and page correction](fixtures/SOURCE.md) and [commercial expectations](SPEC.md)
+- [Independent review and corrective verification](docs/STEP6-REVIEW.md)
 - [Milestone checks and handoff](PROGRESS.md)
 - [July offsetting exceptions](docs/screenshots/offsetting-exceptions.png) and [September prepayment trace](docs/screenshots/month-13-prepayment.png)
