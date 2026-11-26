@@ -12,5 +12,8 @@
     "benchmark": "node --test tests/benchmark.test.mjs",
     "build": "node build.mjs",
     "test:browser": "node tests/browser.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
   }
 }

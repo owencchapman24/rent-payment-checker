@@ -70,3 +70,13 @@ test('reversing input order preserves calculations and source ordering',()=>{
   assert.deepEqual(project(a),project(reverse))
 })
 
+
+for (const [month,end,split] of [['2025-07','31','15'],['2026-02','28','14']]) {
+  test('fixed-30 unchanged monthly rate survives clause change in '+month,()=>{
+    const first={...term(month+'-01',month+'-'+split,3000,'§1'),rule:'fixed30'}
+    const second={...term(month+'-'+(Number(split)+1),month+'-'+end,3000,'§2'),rule:'fixed30'}
+    const row=review(state([lease([first,second])],[])).rows[0]
+    assert.equal(row.expected,300000)
+    assert.deepEqual(row.terms.map(t=>t.clause),['§1','§2'])
+  })
+}

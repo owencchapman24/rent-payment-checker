@@ -126,11 +126,13 @@ export function obligation(lease, month) {
   const begin = [lease.start, month + '-01'].sort().at(-1)
   const end = [lease.end, monthEnd(month)].sort()[0]
   const terms = lease.terms.filter(t => t.start <= end && t.end >= begin).sort((a,b) => a.start.localeCompare(b.start))
+  // Partition a full service month into calendar-day shares, including fixed-30 terms.
+  const fullMonth = day(begin) === 1 && end === monthEnd(month)
   let days = 0, total = fraction(0)
   for (const term of terms) {
     const occupied = day([end,term.end].sort()[0]) - day([begin,term.start].sort().at(-1)) + 1
     days += occupied
-    total = plus(total, prorate(term.rate, occupied, day(monthEnd(month)), term.rule))
+    total = plus(total, prorate(term.rate, occupied, day(monthEnd(month)), fullMonth ? 'actual' : term.rule))
   }
   return { terms, expected: days === day(end) - day(begin) + 1 ? rounded(total) : null }
 }

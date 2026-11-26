@@ -11,3 +11,19 @@ Ran node --test tests/commercial.test.mjs. All 12 tests passed, including the si
 
 ## Step 4 · Public benchmark passed
 node --test tests/benchmark.test.mjs and node benchmark.mjs reproduced 59 payments, 57 overpayments, $99,284.00 paid, $48,048.70 prorated and $51,235.30 overpaid (published $51,235). All 118 independently rounded row figures agreed. In a disposable copy, changing sample 2 from six days to seven increased rent due and reduced overpayment by the predicted $30. Next action is the local browser workflow, including duplicate import, correction, backup, restore and export.
+
+## Step 5 · Browser workflow passed, candidate held for independent review
+
+Ran npm.cmd test (18/18), npm.cmd run build and npm.cmd run test:browser in Edge with fresh storage. Confirmed a sample lease term, traced July's $500 overpayment to its dated amendment and source row, rejected a batch with a bad last row, previewed and applied the template twice, and observed one signing payment. Corrected its service month, rejected excess allocation, reloaded, restored an earlier backup over a changed workspace, and compared all 19 exported rows to the screen. The September trace linked $5,000 at signing to month 13 with zero variance. Inspected the desktop (1440 px) and phone (390 px) renders.
+
+Milestone inspection caught $3,100 due for July at a $3,000 rate across adjacent fixed-30 clauses. A full lease month now distributes its rate using actual calendar-day shares. New unit tests and normal browser term-entry checks each confirmed $3,000 in 31-day July and 28-day February, with both source clauses visible. The historical benchmark still passes. Browser testing also caught the new-location form's ID field shadowing its form ID; creating a lease and four terms now passes through the UI.
+
+Launch from the repository root in Windows PowerShell with Node 22+:
+
+    npm.cmd ci
+    npm.cmd run build
+    npm.cmd start -- --dist
+
+Open http://127.0.0.1:4173. Screenshots are docs/screenshots/offsetting-exceptions.png and docs/screenshots/month-13-prepayment.png. The phone capture is docs/screenshots/phone-review.png.
+
+Next action is Dot's independent Step 6 review. The implementation writer is holding edits at this candidate. Once review results arrive, reproduce and fix confirmed defects, then verify from a separate clean local clone.

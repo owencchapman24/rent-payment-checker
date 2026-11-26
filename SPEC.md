@@ -17,3 +17,5 @@ Only explicit allocations assign cash to service months. Unassigned base payment
 | E | A is $500 over, B is $500 under | Net $0, two location exceptions |
 | F | $5,000 without a reliable service month | $5,000 unallocated, affected results marked provisional with reason |
 
+
+For a lease covering an entire service month, every dated segment receives its occupied share of the actual calendar month. Thus two fixed-30 segments at an unchanged rate total one monthly rent, including in February and 31-day months. For a partial lease month, use each term's selected denominator. The HUD benchmark uses its own occupied-days/30 assumption regardless of calendar month.
