@@ -2,6 +2,10 @@
 
 A local USD base-rent checker for a bookkeeper managing leased locations. It opens directly on a fictional portfolio. Each ledger row links a location and service month to its rent clauses, payment rows and allocations.
 
+Its proration is checked against a public benchmark: the schedule of overpaid rent in HUD Office of Inspector General audit report 2026-LA-1002 (Honolulu). `node benchmark.mjs` recomputes all 59 rows, and a unit test matches every row and the published grand totals. See the [source note](fixtures/SOURCE.md).
+
+![Rent review for July 2026 in the fictional portfolio: Market Street $500 overpaid, Mill House $500 underpaid, Harbor Annex balanced](docs/screenshots/offsetting-exceptions.png)
+
 ## Launch on Windows
 
 From the repository root in PowerShell, with Node.js 22 or newer installed, run:
